@@ -7,7 +7,7 @@
  */
 const memory = new Map();
 
-function reserveInMemory(key, limit, windowMs, now) {
+function reserveInMemory(key, windowMs, now) {
   const entry = memory.get(key);
   const active = entry && entry.resetAt > now ? entry : { count: 0, resetAt: now + windowMs };
   active.count += 1;
@@ -30,7 +30,7 @@ export async function reserveAttempt(db, key, limit, windowMs) {
     });
     entry = { count: Number(result.rows[0].count), resetAt: Number(result.rows[0].reset_at) };
   } else {
-    entry = reserveInMemory(key, limit, windowMs, now);
+    entry = reserveInMemory(key, windowMs, now);
   }
   return entry.count > limit ? Math.max(1, Math.ceil((entry.resetAt - now) / 1000)) : 0;
 }
@@ -42,7 +42,7 @@ export async function clearFailures(db, key, withPrefix = false) {
   }
   if (!db) return;
   if (withPrefix) {
-    await db.execute({ sql: 'DELETE FROM auth_attempts WHERE key = ? OR key LIKE ?', args: [key, `${key}:%`] });
+    await db.execute({ sql: 'DELETE FROM auth_attempts WHERE key = ? OR substr(key, 1, length(?)) = ?', args: [key, `${key}:`, `${key}:`] });
   } else {
     await db.execute({ sql: 'DELETE FROM auth_attempts WHERE key = ?', args: [key] });
   }

@@ -9,7 +9,9 @@ export default function StudentsPage() {
   const [tab, setTab] = useState('list');
   const [importResult, setImportResult] = useState(null);
   const [loading, setLoading] = useState(false);
-  const { showSuccess, showError } = useToast();
+  const [issued, setIssued] = useState(null);
+  const [issuing, setIssuing] = useState(false);
+  const { showError } = useToast();
 
   const fetchStudents = useCallback(async () => {
     try {
@@ -30,16 +32,24 @@ export default function StudentsPage() {
     } catch (err) { showError('등록 오류: ' + err.message); }
   };
 
-  const handleResetPin = async (id, name) => {
-    if (!confirm(`${name} 학생의 비밀번호를 초기화하시겠습니까?\n학생이 다음 접속 시 새 비밀번호를 설정하게 됩니다.`)) return;
+  const handleIssuePin = async (id, name) => {
+    if (!confirm(`${name} 학생에게 새 비밀번호를 발급할까요? 이전 비밀번호와 로그인 세션은 만료됩니다.`)) return;
+    setIssued(null);
+    setIssuing(true);
     try {
-      await fetch('/api/students/reset-pin', {
+      const response = await fetch('/api/students/reset-pin', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ student_id: id }),
       });
-      showSuccess(`${name} 학생의 비밀번호가 초기화되었습니다.`);
-    } catch (e) { showError('초기화 실패: ' + e.message); }
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error?.message || data.error);
+      setIssued({ name: data.name, pin: data.pin });
+    } catch (error) {
+      showError(`비밀번호 발급 실패: ${error.message}`);
+    } finally {
+      setIssuing(false);
+    }
   };
 
   const handleDelete = async (id, name) => {
@@ -67,6 +77,18 @@ export default function StudentsPage() {
   return (
     <div>
       <h1 className="text-2xl font-bold mb-6">학생 관리</h1>
+
+      {issued && (
+        <div className="mb-6 rounded-lg border border-blue-200 bg-blue-50 p-4" aria-live="polite">
+          <p className="text-sm font-semibold">{issued.name} 학생의 새 비밀번호</p>
+          <p className="mt-1 select-all font-mono text-lg">{issued.pin}</p>
+          <p className="mt-1 text-sm text-slate-700">학생 본인에게 개별 전달해 주세요.</p>
+          <button type="button" onClick={() => setIssued(null)}
+            className="mt-3 rounded border border-blue-300 bg-white px-3 py-1 text-sm text-blue-800">
+            닫기
+          </button>
+        </div>
+      )}
 
       {/* 등록 폼 */}
       <div className="bg-white rounded-lg shadow-sm p-5 mb-6">
@@ -123,8 +145,8 @@ export default function StudentsPage() {
                   <td className="p-3">{s.class_name}</td>
                   <td className="p-3">{s.number}</td>
                   <td className="p-3 text-center">
-                    <button onClick={() => handleResetPin(s.id, s.name)}
-                      className="text-amber-600 hover:text-amber-800 text-xs" aria-label="비밀번호 초기화">초기화</button>
+                    <button onClick={() => handleIssuePin(s.id, s.name)} disabled={issuing}
+                      className="text-blue-700 hover:text-blue-900 text-xs disabled:opacity-50">발급·재발급</button>
                   </td>
                   <td className="p-3 text-center">
                     <button onClick={() => handleDelete(s.id, s.name)}

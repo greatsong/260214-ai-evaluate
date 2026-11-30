@@ -5,7 +5,11 @@ import { resolveViewer } from './session.mjs';
 /** 삭제되었거나 비밀번호가 초기화된 학생의 세션을 거절한다. */
 async function studentSessionIsCurrent(viewer) {
   const db = await ensureDB();
-  if (!db) return true;
+  if (!db) {
+    const { demoStudents } = await import('./demoData');
+    const student = demoStudents.find((row) => row.id === viewer.id);
+    return !!student && (student.session_version ?? 0) === viewer.version;
+  }
   const result = await db.execute({ sql: 'SELECT session_version FROM students WHERE id = ?', args: [viewer.id] });
   return result.rows.length === 1 && Number(result.rows[0].session_version) === viewer.version;
 }

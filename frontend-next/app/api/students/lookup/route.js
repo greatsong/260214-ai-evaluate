@@ -1,16 +1,17 @@
 import { NextResponse } from 'next/server';
 import { ensureDB } from '@/lib/dbInit';
 import { clearFailures, clientAddress, reserveAttempt } from '@/lib/attempts';
-import { hashPin, isHashedPin, maskName, verifyPin } from '@/lib/pin.mjs';
-import { STUDENT_COOKIE, STUDENT_TTL_SEC, TEACHER_COOKIE, authDisabled, cookieOptions, signSession } from '@/lib/session.mjs';
+import { hashPin, isHashedPin, verifyPin } from '@/lib/pin.mjs';
+import { STUDENT_COOKIE, STUDENT_TTL_SEC, TEACHER_COOKIE, authDisabled, cookieOptions, sessionSecret, signSession } from '@/lib/session.mjs';
 
 // 주소별 한도가 먼저 걸린다. 학번 전체 한도는 여러 주소에서 나누어 대입하는 경우를 막는다.
 // 학번만으로 잠그면 한 학생이 학급 전원을 잠글 수 있어 주소를 함께 본다.
 const PIN_FAILURE_LIMIT_PER_ADDRESS = 5;
 const PIN_FAILURE_LIMIT_PER_STUDENT = 30;
 const PIN_FAILURE_WINDOW_MS = 15 * 60 * 1000;
-// 학교 공용 IP에서 한 학급이 동시에 조회해도 걸리지 않는 값이다
-const LOOKUP_LIMIT_PER_MINUTE = 120;
+// 학교 공용 IP에서 학급 단위로 접속할 수 있다.
+const PIN_LIMIT_PER_ADDRESS_PER_MINUTE = 120;
+const DUMMY_PIN_HASH = hashPin('unavailable-account');
 
 async function findStudent(db, studentNumber) {
   if (!db) {
@@ -24,45 +25,21 @@ async function findStudent(db, studentNumber) {
   return result.rows[0] || null;
 }
 
-// 1단계: 학번 확인. 본인 확인에 필요한 최소 정보만 돌려준다.
-export async function GET(request) {
-  const { searchParams } = new URL(request.url);
-  const studentNumber = searchParams.get('number');
-
-  if (!studentNumber) {
-    return NextResponse.json({ error: '학번(number)이 필요합니다.' }, { status: 400 });
-  }
-  if (searchParams.has('pin')) {
-    return NextResponse.json({ error: '비밀번호는 주소에 넣을 수 없습니다.' }, { status: 400 });
-  }
-  const db = await ensureDB();
-  if (await reserveAttempt(db, `rate:lookup:${clientAddress(request)}`, LOOKUP_LIMIT_PER_MINUTE, 60 * 1000)) {
-    return NextResponse.json({ error: '요청이 너무 많습니다. 잠시 뒤 다시 시도해 주세요.' }, { status: 429 });
-  }
-
-  const student = await findStudent(db, studentNumber);
-  if (!student) {
-    return NextResponse.json({ error: '해당 학번의 학생을 찾을 수 없습니다.' }, { status: 404 });
-  }
-
-  return NextResponse.json({
-    name: maskName(student.name),
-    class_name: student.class_name,
-    has_pin: !!student.pin,
-  });
-}
-
-// 2단계: 비밀번호 검증. 성공하면 학생 세션 쿠키를 발급한다.
 export async function POST(request) {
-  const { number: studentNumber, pin } = await request.json();
+  if (!authDisabled() && !sessionSecret()) {
+    return NextResponse.json({ error: '서버 인증 설정이 필요합니다.' }, { status: 503 });
+  }
 
-  if (typeof studentNumber !== 'string' || !studentNumber || typeof pin !== 'string' || !pin) {
-    return NextResponse.json({ error: '학번과 비밀번호가 필요합니다.' }, { status: 400 });
+  const body = await request.json().catch(() => null);
+  const studentNumber = typeof body?.number === 'string' ? body.number.trim() : '';
+  const pin = body?.pin;
+  if (!studentNumber || studentNumber.length > 64 || typeof pin !== 'string' || !pin || pin.length > 128) {
+    return NextResponse.json({ error: '학번과 비밀번호를 올바르게 입력해 주세요.' }, { status: 400 });
   }
 
   const address = clientAddress(request);
   const db = await ensureDB();
-  if (await reserveAttempt(db, `rate:pin:${address}`, LOOKUP_LIMIT_PER_MINUTE, 60 * 1000)) {
+  if (await reserveAttempt(db, `rate:pin:${address}`, PIN_LIMIT_PER_ADDRESS_PER_MINUTE, 60 * 1000)) {
     return NextResponse.json({ error: '요청이 너무 많습니다. 잠시 뒤 다시 시도해 주세요.' }, { status: 429 });
   }
 
@@ -77,14 +54,9 @@ export async function POST(request) {
   }
 
   const student = await findStudent(db, studentNumber);
-  if (!student) {
-    return NextResponse.json({ error: '해당 학번의 학생을 찾을 수 없습니다.' }, { status: 404 });
-  }
-  if (!student.pin) {
-    return NextResponse.json({ error: '비밀번호가 설정되지 않았습니다. 먼저 비밀번호를 설정하세요.' }, { status: 400 });
-  }
-  if (!verifyPin(pin, student.pin)) {
-    return NextResponse.json({ error: '비밀번호가 일치하지 않습니다.' }, { status: 401 });
+  const validPin = verifyPin(pin, student?.pin || DUMMY_PIN_HASH);
+  if (!student?.pin || !validPin) {
+    return NextResponse.json({ error: '학번 또는 비밀번호가 올바르지 않습니다. 처음 이용한다면 선생님에게 비밀번호를 받으세요.' }, { status: 401 });
   }
 
   // 해시 도입 전에 평문으로 저장된 값을 바꾼다. 그사이 교사가 초기화했으면 예전 비밀번호를 되살리지 않는다.

@@ -41,8 +41,9 @@ export async function POST(request) {
     );
   }
 
-  const { password } = await request.json();
-  if (typeof password === 'string' && safeEqual(password, teacherPassword)) {
+  const body = await request.json().catch(() => null);
+  const password = body?.password;
+  if (typeof password === 'string' && password.length <= 512 && safeEqual(password, teacherPassword)) {
     await clearFailures(db, attemptKey);
     const response = NextResponse.json({ success: true, data: { authenticated: true } });
     response.cookies.set(TEACHER_COOKIE, await signSession({ role: 'teacher' }, TEACHER_TTL_SEC), cookieOptions(TEACHER_TTL_SEC));

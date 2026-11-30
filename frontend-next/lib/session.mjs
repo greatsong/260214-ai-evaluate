@@ -66,7 +66,7 @@ export async function verifySession(token, secret = sessionSecret()) {
     const valid = await crypto.subtle.verify('HMAC', await hmacKey(secret), b64urlDecode(parts[1]), enc.encode(parts[0]));
     if (!valid) return null;
     const claims = JSON.parse(dec.decode(b64urlDecode(parts[0])));
-    if (typeof claims.exp !== 'number' || claims.exp < Math.floor(Date.now() / 1000)) return null;
+    if (typeof claims.exp !== 'number' || claims.exp <= Math.floor(Date.now() / 1000)) return null;
     return claims;
   } catch {
     return null;
@@ -98,8 +98,7 @@ export function accessLevel(method, pathname) {
   const path = pathname.replace(/\/+$/, '');
   if (path === '/api/auth' || path === '/api/health') return 'public';
   if (path === '/api/rubrics' && method === 'GET') return 'public';
-  if (path === '/api/students/lookup') return 'public';
-  if (path === '/api/students/set-pin' && method === 'POST') return 'public';
+  if (path === '/api/students/lookup' && method === 'POST') return 'public';
   if (path === '/api/artifacts' && (method === 'GET' || method === 'POST')) return 'student';
   if (path === '/api/evaluations' && method === 'GET') return 'student';
   return 'teacher';

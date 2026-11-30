@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 
 const KEY_LENGTH = 32;
 const PREFIX = 'scrypt$';
+const HASHED_PIN = /^scrypt\$([a-f0-9]{32})\$([a-f0-9]{64})$/;
 
 export function hashPin(pin) {
   const salt = crypto.randomBytes(16);
@@ -15,13 +16,15 @@ export function hashPin(pin) {
 }
 
 export function isHashedPin(stored) {
-  return typeof stored === 'string' && stored.startsWith(PREFIX);
+  return typeof stored === 'string' && HASHED_PIN.test(stored);
 }
 
 export function verifyPin(pin, stored) {
   if (typeof stored !== 'string' || typeof pin !== 'string') return false;
-  if (!isHashedPin(stored)) return safeEqual(pin, stored);
-  const [, saltHex, hashHex] = stored.split('$');
+  if (!stored.startsWith(PREFIX)) return safeEqual(pin, stored);
+  const match = HASHED_PIN.exec(stored);
+  if (!match) return false;
+  const [, saltHex, hashHex] = match;
   const expected = Buffer.from(hashHex, 'hex');
   const derived = crypto.scryptSync(pin, Buffer.from(saltHex, 'hex'), expected.length);
   return crypto.timingSafeEqual(derived, expected);
@@ -32,12 +35,4 @@ export function safeEqual(a, b) {
   const left = crypto.createHash('sha256').update(String(a)).digest();
   const right = crypto.createHash('sha256').update(String(b)).digest();
   return crypto.timingSafeEqual(left, right);
-}
-
-/** 조회 단계에서 본인 확인에 필요한 만큼만 이름을 보여 준다. 예: 김민준 -> 김*준 */
-export function maskName(name) {
-  const chars = Array.from(String(name || ''));
-  if (chars.length <= 1) return '*';
-  if (chars.length === 2) return `${chars[0]}*`;
-  return `${chars[0]}${'*'.repeat(chars.length - 2)}${chars[chars.length - 1]}`;
 }

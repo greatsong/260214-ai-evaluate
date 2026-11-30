@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { accessLevel, authDisabled, resolveViewer, sessionSecret, signSession, verifySession, TEACHER_COOKIE, STUDENT_COOKIE } from '../../lib/session.mjs';
-import { hashPin, isHashedPin, maskName, safeEqual, verifyPin } from '../../lib/pin.mjs';
+import { hashPin, isHashedPin, safeEqual, verifyPin } from '../../lib/pin.mjs';
 
 const env = { NODE_ENV: 'production', SESSION_SECRET: 'test-only-secret' };
 
@@ -44,8 +44,8 @@ test('경로별 접근 규칙', () => {
     ['GET', '/api/students', 'teacher'], ['POST', '/api/students', 'teacher'],
     ['GET', '/api/students/1', 'teacher'], ['DELETE', '/api/students/1', 'teacher'],
     ['POST', '/api/students/reset-pin', 'teacher'],
-    ['GET', '/api/students/lookup', 'public'], ['POST', '/api/students/lookup', 'public'],
-    ['POST', '/api/students/set-pin', 'public'],
+    ['GET', '/api/students/lookup', 'teacher'], ['POST', '/api/students/lookup', 'public'],
+    ['POST', '/api/students/set-pin', 'teacher'],
     ['GET', '/api/artifacts', 'student'], ['POST', '/api/artifacts', 'student'],
     ['GET', '/api/artifacts/3', 'teacher'], ['DELETE', '/api/artifacts/3', 'teacher'],
     ['GET', '/api/evaluations', 'student'],
@@ -63,16 +63,10 @@ test('비밀번호는 해시로 저장하고, 예전 평문도 검증된다', ()
   assert.ok(!stored.includes('1234'));
   assert.ok(verifyPin('1234', stored));
   assert.ok(!verifyPin('1235', stored));
+  assert.equal(verifyPin('1234', 'scrypt$00$'), false);
   assert.notEqual(hashPin('1234'), stored);
   assert.ok(verifyPin('abcd', 'abcd'));
   assert.ok(!verifyPin('abce', 'abcd'));
   assert.ok(safeEqual('a', 'a'));
   assert.ok(!safeEqual('a', 'ab'));
-});
-
-test('조회 단계의 이름은 가려서 보여 준다', () => {
-  assert.equal(maskName('김민준'), '김*준');
-  assert.equal(maskName('남궁민수'), '남**수');
-  assert.equal(maskName('이준'), '이*');
-  assert.equal(maskName(''), '*');
 });
